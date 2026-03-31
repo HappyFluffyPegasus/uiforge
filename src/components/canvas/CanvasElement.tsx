@@ -47,6 +47,9 @@ export function CanvasElement({ element, zoom, isSelected }: CanvasElementProps)
     }
     // If already selected (no shift), don't change selection — allow multi-drag
 
+    // Push undo before moving
+    useUIForgeStore.getState().pushUndo();
+
     isDragging.current = true;
     dragStart.current = { x: e.clientX, y: e.clientY };
     elementStart.current = {
@@ -94,6 +97,7 @@ export function CanvasElement({ element, zoom, isSelected }: CanvasElementProps)
   const handleResizeStart = useCallback((e: React.MouseEvent, dir: ResizeDir) => {
     e.stopPropagation();
     e.preventDefault();
+    useUIForgeStore.getState().pushUndo();
     isResizing.current = dir;
     dragStart.current = { x: e.clientX, y: e.clientY };
     elementStart.current = {
@@ -172,6 +176,7 @@ export function CanvasElement({ element, zoom, isSelected }: CanvasElementProps)
         }
       } else {
         // Single element resize
+        const { snapToGrid: snap, gridSize } = useUIForgeStore.getState();
         let newW = elementStart.current.w;
         let newH = elementStart.current.h;
         let newX = elementStart.current.x;
@@ -182,6 +187,15 @@ export function CanvasElement({ element, zoom, isSelected }: CanvasElementProps)
         if (d.includes('s')) newH += dy;
         if (d.includes('n')) { newH -= dy; newY += dy; }
 
+        // Snap to grid
+        if (snap) {
+          newW = Math.round(newW / gridSize) * gridSize || gridSize;
+          newH = Math.round(newH / gridSize) * gridSize || gridSize;
+          newX = Math.round(newX / gridSize) * gridSize;
+          newY = Math.round(newY / gridSize) * gridSize;
+        }
+
+        // Also snap to other element sizes
         const snappedW = snapToOthers(newW, otherWidths);
         const snappedH = snapToOthers(newH, otherHeights);
         if (d.includes('w') && snappedW !== newW) newX += (newW - snappedW);
@@ -477,6 +491,37 @@ export function CanvasElement({ element, zoom, isSelected }: CanvasElementProps)
             }}
           >
             AI
+          </div>
+        )}
+
+        {/* Hover label */}
+        {isHovered && !isSelected && (
+          <div style={{
+            position: 'absolute',
+            top: -20,
+            left: 0,
+            fontSize: 10,
+            color: 'var(--accent)',
+            background: 'var(--bg-elevated)',
+            padding: '1px 6px',
+            borderRadius: 3,
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+            zIndex: 1000,
+          }}>
+            {element.text || element.name}
+          </div>
+        )}
+
+        {/* Screen color dots */}
+        {element.screenIds.length > 0 && (
+          <div style={{ position: 'absolute', bottom: -10, left: 0, display: 'flex', gap: 2, zIndex: 1000 }}>
+            {element.screenIds.map(sid => {
+              const screen = useUIForgeStore.getState().project.screens.find(s => s.id === sid);
+              return screen ? (
+                <div key={sid} style={{ width: 8, height: 8, borderRadius: '50%', background: screen.color, border: '1px solid rgba(0,0,0,0.3)' }} />
+              ) : null;
+            })}
           </div>
         )}
 

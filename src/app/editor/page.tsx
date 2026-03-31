@@ -31,6 +31,13 @@ export default function EditorPage() {
   const toggleRulesetDialog = useUIForgeStore(s => s.toggleRulesetDialog);
   const setActiveRuleset = useUIForgeStore(s => s.setActiveRuleset);
   const applyRulesetToAll = useUIForgeStore(s => s.applyRulesetToAll);
+  const undo = useUIForgeStore(s => s.undo);
+  const redo = useUIForgeStore(s => s.redo);
+  const pushUndo = useUIForgeStore(s => s.pushUndo);
+  const moveSelectedElements = useUIForgeStore(s => s.moveSelectedElements);
+  const alignSelected = useUIForgeStore(s => s.alignSelected);
+  const snapToGrid = useUIForgeStore(s => s.snapToGrid);
+  const gridSize = useUIForgeStore(s => s.gridSize);
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -55,9 +62,23 @@ export default function EditorPage() {
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
     const inInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    // Undo/Redo
+    if (ctrl && e.key === 'z' && !e.shiftKey && !inInput) {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (ctrl && (e.key === 'y' || (e.key === 'z' && e.shiftKey)) && !inInput) {
+      e.preventDefault();
+      redo();
+      return;
+    }
 
     // Delete selected elements
     if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementIds.length > 0 && !inInput) {
+      pushUndo();
       selectedElementIds.forEach(id => deleteElement(id));
     }
 
@@ -67,21 +88,39 @@ export default function EditorPage() {
     }
 
     // Ctrl+D to duplicate
-    if ((e.ctrlKey || e.metaKey) && e.key === 'd' && selectedElementIds.length > 0) {
+    if (ctrl && e.key === 'd' && selectedElementIds.length > 0) {
       e.preventDefault();
+      pushUndo();
       selectedElementIds.forEach(id => duplicateElement(id));
     }
 
     // Ctrl+C to copy
-    if ((e.ctrlKey || e.metaKey) && e.key === 'c' && selectedElementIds.length > 0 && !inInput) {
+    if (ctrl && e.key === 'c' && selectedElementIds.length > 0 && !inInput) {
       copySelected();
     }
 
     // Ctrl+V to paste
-    if ((e.ctrlKey || e.metaKey) && e.key === 'v' && !inInput) {
+    if (ctrl && e.key === 'v' && !inInput) {
+      pushUndo();
       pasteClipboard();
     }
-  }, [selectedElementIds, deleteElement, selectElement, duplicateElement, copySelected, pasteClipboard]);
+
+    // Ctrl+A to select all
+    if (ctrl && e.key === 'a' && !inInput) {
+      e.preventDefault();
+      const allIds = useUIForgeStore.getState().project.elements.filter(el => el.visible && !el.locked).map(el => el.id);
+      useUIForgeStore.getState().selectElements(allIds);
+    }
+
+    // Arrow keys to nudge
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && selectedElementIds.length > 0 && !inInput) {
+      e.preventDefault();
+      const step = snapToGrid ? gridSize : (e.shiftKey ? 10 : 1);
+      const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+      const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+      moveSelectedElements(dx, dy);
+    }
+  }, [selectedElementIds, deleteElement, selectElement, duplicateElement, copySelected, pasteClipboard, undo, redo, pushUndo, moveSelectedElements, snapToGrid, gridSize]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
@@ -130,6 +169,24 @@ export default function EditorPage() {
         <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--accent)', letterSpacing: -0.5 }}>
           UIForge
         </span>
+
+        {/* Undo/Redo */}
+        <div style={{ display: 'flex', gap: 2 }}>
+          <button
+            onClick={() => undo()}
+            title="Undo (Ctrl+Z)"
+            style={{ width: 28, height: 28, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            ↩
+          </button>
+          <button
+            onClick={() => redo()}
+            title="Redo (Ctrl+Y)"
+            style={{ width: 28, height: 28, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            ↪
+          </button>
+        </div>
 
         {/* Project name */}
         <input
@@ -232,6 +289,56 @@ export default function EditorPage() {
           Export
         </button>
       </div>
+
+      {/* Alignment toolbar — shows when 2+ selected */}
+      {selectedElementIds.length >= 2 && (
+        <div style={{
+          height: 32,
+          background: 'var(--bg-elevated)',
+          borderBottom: '1px solid var(--border)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+          flexShrink: 0,
+          zIndex: 200,
+        }}>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)', marginRight: 8 }}>{selectedElementIds.length} selected</span>
+          {([
+            ['left', 'Align Left', '⫷'],
+            ['centerH', 'Center H', '⫿'],
+            ['right', 'Align Right', '⫸'],
+            ['top', 'Align Top', '⊤'],
+            ['centerV', 'Center V', '⊝'],
+            ['bottom', 'Align Bottom', '⊥'],
+            ['distributeH', 'Distribute H', '⋯'],
+            ['distributeV', 'Distribute V', '⋮'],
+          ] as [string, string, string][]).map(([key, title, icon]) => (
+            <button
+              key={key}
+              title={title}
+              onClick={() => { pushUndo(); alignSelected(key as any); }}
+              style={{
+                width: 28,
+                height: 24,
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border)',
+                borderRadius: 4,
+                color: 'var(--text-secondary)',
+                fontSize: 14,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Main area */}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>

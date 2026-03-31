@@ -173,6 +173,16 @@ interface UIForgeState {
   assignElementToScreen: (elementId: string, screenId: string) => void;
   unassignElementFromScreen: (elementId: string, screenId: string) => void;
 
+  // Undo/Redo
+  undoStack: UIForgeProject[];
+  redoStack: UIForgeProject[];
+  pushUndo: () => void;
+  undo: () => void;
+  redo: () => void;
+
+  // Alignment (multi-select)
+  alignSelected: (alignment: 'left' | 'right' | 'top' | 'bottom' | 'centerH' | 'centerV' | 'distributeH' | 'distributeV') => void;
+
   // Clipboard — supports multi
   clipboard: UIElement[];
   copySelected: () => void;
@@ -654,6 +664,106 @@ export const useUIForgeStore = create<UIForgeState>((set, get) => ({
       return { ...el, color: resolved.color, borderRadius: resolved.borderRadius, opacity: resolved.opacity, outlineWidth: resolved.outlineWidth, outlineColor: resolved.outlineColor };
     });
     set({ activeRuleset: ruleset, project: { ...state.project, elements: updatedElements, updatedAt: Date.now() } });
+  },
+
+  // Undo/Redo
+  undoStack: [],
+  redoStack: [],
+  pushUndo: () => {
+    const { project, undoStack } = get();
+    // Keep max 50 undo states
+    const stack = [...undoStack, JSON.parse(JSON.stringify(project))].slice(-50);
+    set({ undoStack: stack, redoStack: [] });
+  },
+  undo: () => {
+    const { undoStack, project } = get();
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    set((s) => ({
+      undoStack: s.undoStack.slice(0, -1),
+      redoStack: [...s.redoStack, JSON.parse(JSON.stringify(project))],
+      project: prev,
+      selectedElementIds: [],
+    }));
+  },
+  redo: () => {
+    const { redoStack, project } = get();
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    set((s) => ({
+      redoStack: s.redoStack.slice(0, -1),
+      undoStack: [...s.undoStack, JSON.parse(JSON.stringify(project))],
+      project: next,
+      selectedElementIds: [],
+    }));
+  },
+
+  // Alignment
+  alignSelected: (alignment) => {
+    const { selectedElementIds } = get();
+    if (selectedElementIds.length < 2) return;
+    set((s) => {
+      const selected = s.project.elements.filter(el => selectedElementIds.includes(el.id));
+      if (selected.length < 2) return s;
+
+      const minX = Math.min(...selected.map(el => el.position.x));
+      const maxX = Math.max(...selected.map(el => el.position.x + el.size.width));
+      const minY = Math.min(...selected.map(el => el.position.y));
+      const maxY = Math.max(...selected.map(el => el.position.y + el.size.height));
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+
+      const updates = new Map<string, { x?: number; y?: number }>();
+
+      switch (alignment) {
+        case 'left':
+          selected.forEach(el => updates.set(el.id, { x: minX }));
+          break;
+        case 'right':
+          selected.forEach(el => updates.set(el.id, { x: maxX - el.size.width }));
+          break;
+        case 'top':
+          selected.forEach(el => updates.set(el.id, { y: minY }));
+          break;
+        case 'bottom':
+          selected.forEach(el => updates.set(el.id, { y: maxY - el.size.height }));
+          break;
+        case 'centerH':
+          selected.forEach(el => updates.set(el.id, { x: centerX - el.size.width / 2 }));
+          break;
+        case 'centerV':
+          selected.forEach(el => updates.set(el.id, { y: centerY - el.size.height / 2 }));
+          break;
+        case 'distributeH': {
+          const sorted = [...selected].sort((a, b) => a.position.x - b.position.x);
+          const totalWidth = sorted.reduce((sum, el) => sum + el.size.width, 0);
+          const gap = (maxX - minX - totalWidth) / (sorted.length - 1);
+          let x = minX;
+          sorted.forEach(el => { updates.set(el.id, { x }); x += el.size.width + gap; });
+          break;
+        }
+        case 'distributeV': {
+          const sorted = [...selected].sort((a, b) => a.position.y - b.position.y);
+          const totalHeight = sorted.reduce((sum, el) => sum + el.size.height, 0);
+          const gap = (maxY - minY - totalHeight) / (sorted.length - 1);
+          let y = minY;
+          sorted.forEach(el => { updates.set(el.id, { y }); y += el.size.height + gap; });
+          break;
+        }
+      }
+
+      return {
+        project: {
+          ...s.project,
+          elements: s.project.elements.map(el => {
+            const u = updates.get(el.id);
+            if (!u) return el;
+            return { ...el, position: { x: u.x ?? el.position.x, y: u.y ?? el.position.y } };
+          }),
+          updatedAt: Date.now(),
+        },
+      };
+    });
   },
 
   // Clipboard — multi-element

@@ -11,12 +11,27 @@ interface MarqueeRect {
   currentY: number;
 }
 
+const canvasMenuItemStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '6px 12px',
+  cursor: 'pointer',
+  color: 'var(--text-primary)',
+  background: 'none',
+  border: 'none',
+  width: '100%',
+  textAlign: 'left',
+  fontSize: 12,
+};
+
 export function Canvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const isPanning = useRef(false);
   const panStart = useRef({ x: 0, y: 0 });
 
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null);
   const marqueeRef = useRef<MarqueeRect | null>(null);
 
   const elements = useUIForgeStore(s => s.project.elements);
@@ -34,6 +49,11 @@ export function Canvas() {
   const addElement = useUIForgeStore(s => s.addElement);
   const activeScreenIds = useUIForgeStore(s => s.activeScreenIds);
   const addElementFromPreset = useUIForgeStore(s => s.addElementFromPreset);
+  const pasteClipboard = useUIForgeStore(s => s.pasteClipboard);
+  const clipboard = useUIForgeStore(s => s.clipboard);
+  const undo = useUIForgeStore(s => s.undo);
+  const redo = useUIForgeStore(s => s.redo);
+  const togglePicker = useUIForgeStore(s => s.togglePicker);
 
   // Pan with middle mouse or alt+drag
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -223,6 +243,12 @@ export function Canvas() {
       onWheel={handleWheel}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
+      onContextMenu={(e) => {
+        if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvas === 'true') {
+          e.preventDefault();
+          setCanvasMenu({ x: e.clientX, y: e.clientY });
+        }
+      }}
     >
       {/* Canvas workspace */}
       <div
@@ -255,12 +281,71 @@ export function Canvas() {
       {/* Marquee selection box */}
       {marqueeStyle && <div style={marqueeStyle} />}
 
-      {/* Zoom indicator */}
+      {/* Canvas right-click menu */}
+      {canvasMenu && (
+        <div
+          style={{
+            position: 'fixed',
+            left: canvasMenu.x,
+            top: canvasMenu.y,
+            zIndex: 5000,
+            minWidth: 160,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            padding: '4px 0',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+          }}
+          onMouseDown={e => e.stopPropagation()}
+        >
+          {clipboard.length > 0 && (
+            <button onClick={() => { pasteClipboard(); setCanvasMenu(null); }} style={canvasMenuItemStyle}>
+              Paste ({clipboard.length})
+              <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-muted)' }}>Ctrl+V</span>
+            </button>
+          )}
+          <button onClick={() => { togglePicker(true); setCanvasMenu(null); }} style={canvasMenuItemStyle}>
+            Add Component
+            <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-muted)' }}>[+]</span>
+          </button>
+          <div style={{ height: 1, background: 'var(--border)', margin: '3px 6px' }} />
+          <button onClick={() => { undo(); setCanvasMenu(null); }} style={canvasMenuItemStyle}>
+            Undo
+            <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-muted)' }}>Ctrl+Z</span>
+          </button>
+          <button onClick={() => { redo(); setCanvasMenu(null); }} style={canvasMenuItemStyle}>
+            Redo
+            <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-muted)' }}>Ctrl+Y</span>
+          </button>
+          <div style={{ height: 1, background: 'var(--border)', margin: '3px 6px' }} />
+          <button onClick={() => { setCanvasZoom(1); setCanvasMenu(null); }} style={canvasMenuItemStyle}>
+            Zoom 100%
+          </button>
+          <button onClick={() => {
+            if (containerRef.current) {
+              const rect = containerRef.current.getBoundingClientRect();
+              setCanvasOffset({ x: (rect.width - canvasSize.width * zoom) / 2, y: (rect.height - canvasSize.height * zoom) / 2 });
+            }
+            setCanvasMenu(null);
+          }} style={canvasMenuItemStyle}>
+            Center Canvas
+          </button>
+        </div>
+      )}
+      {canvasMenu && (
+        <div
+          style={{ position: 'fixed', inset: 0, zIndex: 4999 }}
+          onClick={() => setCanvasMenu(null)}
+          onContextMenu={(e) => { e.preventDefault(); setCanvasMenu(null); }}
+        />
+      )}
+
+      {/* Zoom + coordinates indicator */}
       <div
         className="absolute bottom-4 right-4 px-3 py-1 rounded text-xs"
-        style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+        style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)', display: 'flex', gap: 12 }}
       >
-        {Math.round(zoom * 100)}%
+        <span>{Math.round(zoom * 100)}%</span>
       </div>
     </div>
   );
