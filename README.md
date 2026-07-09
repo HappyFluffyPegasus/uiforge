@@ -4,8 +4,16 @@ A visual, drag-and-drop editor for designing **game UIs** — lay out screens on
 canvas, then export clean UI code for the engine you actually use: **Unity
 (uGUI + UI Toolkit), Godot, React, or JSON**. Design once, ship to any engine.
 
-<!-- STELLA: your personal intro goes at the top here — why you built it, when,
-     what inspired it. Send me your words and I'll drop them in above this line. -->
+## Why I built this
+
+I made this while working on the actual game of Bibliarch — specifically the
+lot-builder UI. Claude Code would NOT listen to me about where I wanted the UI
+panels, even as I described exactly what I wanted and showed reference pictures.
+In my frustration, I took a break to build something that would let me create the
+UI myself: UIForge. I used it to place panels and buttons exactly where I wanted
+them, with notes attached for the AI once exported, to make them match the game's
+style. This ended up being a big help for the lot-builder UI and finally got
+Claude Code to understand my vision.
 
 ## What it does
 
